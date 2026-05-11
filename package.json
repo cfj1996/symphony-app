@@ -7,6 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test",
+    "symphony": "node scripts/symphony-terminal.mjs",
+    "symphony:build": "cd ../symphony/elixir && mise exec -- mix setup && mise exec -- mix build",
+    "symphony:run": "cd ../symphony/elixir && ./bin/symphony --i-understand-that-this-will-be-running-without-the-usual-guardrails --port 4000 ./WORKFLOW.md",
     "preview": "vite preview"
   },
   "dependencies": {

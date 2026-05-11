@@ -1,0 +1,66 @@
+{
+  "reference": {
+    "name": "OpenAI Symphony reference implementation",
+    "path": "../symphony",
+    "upstream": "https://github.com/openai/symphony"
+  },
+  "platforms": [
+    {
+      "name": "Linear",
+      "kind": "linear",
+      "enabled": true,
+      "env": "LINEAR_API_KEY"
+    },
+    {
+      "name": "GitHub",
+      "kind": "github",
+      "enabled": false,
+      "env": "GITHUB_TOKEN"
+    },
+    {
+      "name": "Manual Intake",
+      "kind": "manual",
+      "enabled": true
+    }
+  ],
+  "globalKnowledge": [
+    "knowledge/company.md",
+    "knowledge/engineering.md"
+  ],
+  "projects": [
+    {
+      "name": "symphony",
+      "path": "../symphony",
+      "enabled": true,
+      "taskTypes": ["requirement", "bug", "workflow"],
+      "knowledge": [
+        "README.md",
+        "SPEC.md",
+        "elixir/AGENTS.md",
+        "elixir/WORKFLOW.md"
+      ]
+    },
+    {
+      "name": "meilan-oriental-page",
+      "path": "../meilan-oriental-page",
+      "enabled": true,
+      "taskTypes": ["requirement", "bug", "dashboard"],
+      "knowledge": [
+        "README.md",
+        "AGENTS.md",
+        "docs"
+      ]
+    },
+    {
+      "name": "admin-modules",
+      "path": "../admin-modules",
+      "enabled": true,
+      "taskTypes": ["bug", "runtime", "module-contract"],
+      "knowledge": [
+        "README.md",
+        "AGENTS.md",
+        "docs"
+      ]
+    }
+  ]
+}
