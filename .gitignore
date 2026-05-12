@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local brainstorming/browser artifacts
+.superpowers/
+.playwright-mcp/
+symphony-brainstorm-*.png
