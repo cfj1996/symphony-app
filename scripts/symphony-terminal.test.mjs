@@ -169,29 +169,42 @@ describe('collectAppStatus', () => {
       appRoot,
       config: {
         boards: [
-          { name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' },
-          { name: 'Tapd', kind: 'tapd', enabled: false, env: 'TAPD_ACCESS_TOKEN' },
+          { id: 'linear', name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' },
+          { id: 'tapd', name: 'Tapd', kind: 'tapd', enabled: false, env: 'TAPD_ACCESS_TOKEN' },
         ],
         workspace: {
           root: 'runs/workspaces',
-          cleanup: 'keep',
+          retention: 'keep',
+          bootstrapTimeoutMs: 600000,
         },
         workflows: [
           {
+            id: 'default-board-flow',
             name: 'default-board-flow',
             board: 'linear',
             activeStates: ['Ready'],
             terminalStates: ['Shipped'],
-            stages: ['plan', 'implement'],
+            stages: [
+              { id: 'plan', name: 'Plan', agent: 'gemini-planner', type: 'prompt' },
+              {
+                id: 'implement',
+                name: 'Implement',
+                agent: 'codex-local',
+                type: 'execution',
+                inputFrom: 'plan',
+                gate: 'workspace-ready',
+              },
+            ],
           },
           {
+            id: 'empty-flow',
             name: 'empty-flow',
             board: 'tapd',
           },
         ],
         agents: [
-          { name: 'codex-local', role: 'implementer' },
-          { name: 'claude-reviewer', role: 'reviewer', enabled: false },
+          { id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000 },
+          { id: 'claude-reviewer', kind: 'claude', enabled: false },
         ],
         platforms: [],
         globalKnowledge: [],
@@ -204,6 +217,7 @@ describe('collectAppStatus', () => {
 
     assert.deepEqual(status.boards, [
       {
+        id: 'linear',
         name: 'Linear',
         kind: 'linear',
         env: 'LINEAR_API_KEY',
@@ -211,6 +225,7 @@ describe('collectAppStatus', () => {
         configured: true,
       },
       {
+        id: 'tapd',
         name: 'Tapd',
         kind: 'tapd',
         enabled: false,
@@ -220,17 +235,30 @@ describe('collectAppStatus', () => {
     ])
     assert.deepEqual(status.workspace, {
       root: path.join(appRoot, 'runs', 'workspaces'),
-      cleanup: 'keep',
+      retention: 'keep',
+      bootstrapTimeoutMs: 600000,
     })
     assert.deepEqual(status.workflows, [
       {
+        id: 'default-board-flow',
         name: 'default-board-flow',
         board: 'linear',
         activeStates: ['Ready'],
         terminalStates: ['Shipped'],
-        stages: ['plan', 'implement'],
+        stages: [
+          { id: 'plan', name: 'Plan', agent: 'gemini-planner', type: 'prompt' },
+          {
+            id: 'implement',
+            name: 'Implement',
+            agent: 'codex-local',
+            type: 'execution',
+            inputFrom: 'plan',
+            gate: 'workspace-ready',
+          },
+        ],
       },
       {
+        id: 'empty-flow',
         name: 'empty-flow',
         board: 'tapd',
         activeStates: ['Todo', 'In Progress'],
@@ -239,9 +267,41 @@ describe('collectAppStatus', () => {
       },
     ])
     assert.deepEqual(status.agents, [
-      { name: 'codex-local', role: 'implementer', enabled: true },
-      { name: 'claude-reviewer', role: 'reviewer', enabled: false },
+      { id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000, enabled: true },
+      { id: 'claude-reviewer', kind: 'claude', enabled: false },
     ])
+  })
+
+  it('keeps fallback labels for legacy workflow and agent config shapes', () => {
+    const status = collectAppStatus({
+      appRoot,
+      config: {
+        boards: [{ name: 'Legacy Board', kind: 'manual' }],
+        workspace: { root: 'runs/workspaces', cleanup: 'keep' },
+        workflows: [{ name: 'legacy-flow', board: 'manual', stages: [{ name: 'legacy-stage', agent: 'legacy-agent' }] }],
+        agents: [{ name: 'legacy-agent', role: 'implementer' }],
+        platforms: [],
+        globalKnowledge: [],
+        projects: [],
+      },
+      fileSystem,
+      symphonyRoot,
+      inventory: {
+        totalFiles: 0,
+        sourceModules: 0,
+        testFiles: 0,
+        webModules: 0,
+        entryPoints: [],
+      },
+    })
+
+    const panel = formatStatusPanel(status, { port: 4000 })
+
+    assert.match(panel, /Legacy Board\s+READY/)
+    assert.match(panel, /legacy-flow/)
+    assert.match(panel, /legacy-stage -> legacy-agent/)
+    assert.match(panel, /legacy-agent\s+READY\s+implementer/)
+    assert.match(panel, /cleanup:keep/)
   })
 
   it('renders the company control-console shape in the terminal panel', () => {
@@ -278,16 +338,25 @@ describe('collectAppStatus', () => {
     const status = collectAppStatus({
       appRoot,
       config: {
-        boards: [{ name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' }],
-        workspace: { root: 'runs/workspaces' },
+        boards: [{ id: 'linear', name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' }],
+        workspace: { root: 'runs/workspaces', retention: 'keep', bootstrapTimeoutMs: 600000 },
         workflows: [
           {
+            id: 'default-board-flow',
             name: 'default-board-flow',
             board: 'linear',
-            stages: [{ name: 'plan', agent: 'gemini-planner' }],
+            stages: [
+              {
+                id: 'plan',
+                name: 'Plan',
+                agent: 'gemini-planner',
+                type: 'prompt',
+                gate: 'board-item-ready',
+              },
+            ],
           },
         ],
-        agents: [{ name: 'codex-local', role: 'implementer' }],
+        agents: [{ id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000 }],
         platforms: [],
         globalKnowledge: [],
         projects: [],
@@ -310,11 +379,13 @@ describe('collectAppStatus', () => {
     assert.match(panel, /Linear\s+READY/)
     assert.match(panel, /Workspace/)
     assert.match(panel, new RegExp(escapeRegExp(path.join(appRoot, 'runs', 'workspaces'))))
+    assert.match(panel, /retention:keep/)
+    assert.match(panel, /bootstrap:600000ms/)
     assert.match(panel, /Workflows/)
     assert.match(panel, /default-board-flow/)
-    assert.match(panel, /stages: plan -> gemini-planner/)
+    assert.match(panel, /plan: Plan -> gemini-planner \(prompt; gate:board-item-ready\)/)
     assert.match(panel, /Agents/)
-    assert.match(panel, /codex-local/)
+    assert.match(panel, /codex-local\s+READY\s+codex command:codex timeout:3600000ms/)
   })
 })
 

@@ -25,18 +25,21 @@
   ],
   "boards": [
     {
+      "id": "linear",
       "name": "Linear",
       "kind": "linear",
       "enabled": true,
       "env": "LINEAR_API_KEY"
     },
     {
+      "id": "tapd",
       "name": "Tapd",
       "kind": "tapd",
       "enabled": false,
       "env": "TAPD_ACCESS_TOKEN"
     },
     {
+      "id": "zentao",
       "name": "ZenTao",
       "kind": "zentao",
       "enabled": false,
@@ -45,44 +48,59 @@
   ],
   "workspace": {
     "root": "runs/workspaces",
-    "cleanup": "keep"
+    "retention": "keep",
+    "bootstrapTimeoutMs": 600000
   },
   "workflows": [
     {
+      "id": "default-board-flow",
       "name": "default-board-flow",
       "board": "linear",
       "activeStates": ["Todo", "In Progress"],
       "terminalStates": ["Done", "Closed", "Cancelled", "Canceled"],
       "stages": [
         {
-          "name": "plan",
-          "agent": "gemini-planner"
+          "id": "plan",
+          "name": "Plan",
+          "agent": "gemini-planner",
+          "type": "prompt",
+          "gate": "board-item-ready"
         },
         {
-          "name": "implement",
-          "agent": "codex-local"
+          "id": "implement",
+          "name": "Implement",
+          "agent": "codex-local",
+          "type": "execution",
+          "inputFrom": "plan",
+          "gate": "workspace-ready"
         },
         {
-          "name": "review",
-          "agent": "claude-reviewer"
+          "id": "review",
+          "name": "Review",
+          "agent": "claude-reviewer",
+          "type": "review",
+          "inputFrom": "implement",
+          "gate": "implementation-complete"
         }
       ]
     }
   ],
   "agents": [
     {
-      "name": "gemini-planner",
-      "role": "planner",
+      "id": "gemini-planner",
+      "kind": "gemini",
       "enabled": true
     },
     {
-      "name": "codex-local",
-      "role": "implementer",
-      "enabled": true
+      "id": "codex-local",
+      "kind": "codex",
+      "enabled": true,
+      "command": "codex",
+      "timeoutMs": 3600000
     },
     {
-      "name": "claude-reviewer",
-      "role": "reviewer",
+      "id": "claude-reviewer",
+      "kind": "claude",
       "enabled": true
     }
   ],

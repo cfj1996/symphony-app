@@ -278,7 +278,9 @@ function formatBoards(boards) {
   return boards.map((board) => {
     const state = board.enabled ? (board.configured ? 'READY' : 'NEEDS ENV') : 'DISABLED'
     const envLabel = board.env ? ` env:${board.env}` : ''
-    return `  ${board.name.padEnd(18)} ${state.padEnd(9)} ${board.kind}${envLabel}`
+    const label = board.name ?? board.id
+    const idLabel = board.id ? ` id:${board.id}` : ''
+    return `  ${label.padEnd(18)} ${state.padEnd(9)} ${board.kind}${idLabel}${envLabel}`
   })
 }
 
@@ -287,8 +289,13 @@ function formatWorkspace(workspace) {
     return ['  No workspace configured']
   }
 
-  const cleanup = workspace.cleanup ? ` cleanup:${workspace.cleanup}` : ''
-  return [`  root: ${workspace.root}${cleanup}`]
+  const details = [
+    workspace.retention ? `retention:${workspace.retention}` : undefined,
+    workspace.bootstrapTimeoutMs ? `bootstrap:${workspace.bootstrapTimeoutMs}ms` : undefined,
+    workspace.cleanup ? `cleanup:${workspace.cleanup}` : undefined,
+  ].filter(Boolean)
+
+  return [`  root: ${workspace.root}${details.length > 0 ? ` ${details.join(' ')}` : ''}`]
 }
 
 function formatWorkflows(workflows) {
@@ -296,12 +303,20 @@ function formatWorkflows(workflows) {
     return ['  No workflows configured']
   }
 
-  return workflows.flatMap((workflow) => [
-    `  ${workflow.name.padEnd(24)} board:${workflow.board ?? 'any'}`,
-    `    active: ${workflow.activeStates.join(', ')}`,
-    `    terminal: ${workflow.terminalStates.join(', ')}`,
-    `    stages: ${workflow.stages.map(formatWorkflowStage).join(', ') || 'none'}`,
-  ])
+  return workflows.flatMap((workflow) => {
+    const stageLines =
+      workflow.stages.length > 0
+        ? ['    stages:', ...workflow.stages.map((stage) => `      ${formatWorkflowStage(stage)}`)]
+        : ['    stages: none']
+
+    return [
+      `  ${(workflow.id ?? workflow.name).padEnd(24)} board:${workflow.board ?? 'any'}`,
+      ...(workflow.name && workflow.name !== workflow.id ? [`    name: ${workflow.name}`] : []),
+      `    active: ${workflow.activeStates.join(', ')}`,
+      `    terminal: ${workflow.terminalStates.join(', ')}`,
+      ...stageLines,
+    ]
+  })
 }
 
 function formatWorkflowStage(stage) {
@@ -309,7 +324,16 @@ function formatWorkflowStage(stage) {
     return stage
   }
 
-  return stage.agent ? `${stage.name} -> ${stage.agent}` : stage.name
+  const label = stage.id ?? stage.name
+  const nameLabel = stage.name && stage.name !== label ? `: ${stage.name}` : ''
+  const agentLabel = stage.agent ? ` -> ${stage.agent}` : ''
+  const details = [
+    stage.type,
+    stage.inputFrom ? `input:${stage.inputFrom}` : undefined,
+    stage.gate ? `gate:${stage.gate}` : undefined,
+  ].filter(Boolean)
+
+  return `${label}${nameLabel}${agentLabel}${details.length > 0 ? ` (${details.join('; ')})` : ''}`
 }
 
 function formatAgents(agents) {
@@ -319,7 +343,11 @@ function formatAgents(agents) {
 
   return agents.map((agent) => {
     const state = agent.enabled ? 'READY' : 'DISABLED'
-    return `  ${agent.name.padEnd(18)} ${state.padEnd(8)} ${agent.role ?? 'agent'}`
+    const label = agent.id ?? agent.name
+    const kind = agent.kind ?? agent.role ?? 'agent'
+    const command = agent.command ? ` command:${agent.command}` : ''
+    const timeout = agent.timeoutMs ? ` timeout:${agent.timeoutMs}ms` : ''
+    return `  ${label.padEnd(18)} ${state.padEnd(8)} ${kind}${command}${timeout}`
   })
 }
 
