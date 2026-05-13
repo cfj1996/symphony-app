@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -7,9 +8,15 @@ export function createRun({ runsRoot, task, projectNames = [], workflowId, now =
   const runRoot = path.join(runsRoot, runId)
   const stagesRoot = path.join(runRoot, 'stages')
   const artifactsRoot = path.join(runRoot, 'artifacts')
+  const metadataPath = path.join(runRoot, 'run.json')
 
   fileSystem.mkdirSync(stagesRoot, { recursive: true })
   fileSystem.mkdirSync(artifactsRoot, { recursive: true })
+
+  if (fileSystem.existsSync(metadataPath)) {
+    const metadata = JSON.parse(fileSystem.readFileSync(metadataPath, 'utf8'))
+    return { runId, runRoot, stagesRoot, artifactsRoot, metadata, fileSystem }
+  }
 
   const metadata = {
     runId,
@@ -21,15 +28,16 @@ export function createRun({ runsRoot, task, projectNames = [], workflowId, now =
     updatedAt: timestamp,
   }
 
-  fileSystem.writeFileSync(path.join(runRoot, 'run.json'), `${JSON.stringify(metadata, null, 2)}\n`)
-  fileSystem.writeFileSync(path.join(runRoot, 'journal.md'), `# Run ${runId}\n\n`)
+  fileSystem.writeFileSync(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`)
+  if (!fileSystem.existsSync(path.join(runRoot, 'journal.md'))) {
+    fileSystem.writeFileSync(path.join(runRoot, 'journal.md'), `# Run ${runId}\n\n`)
+  }
 
   return { runId, runRoot, stagesRoot, artifactsRoot, metadata, fileSystem }
 }
 
 export function writeStageResult(run, stageId, result) {
-  const targetPath = path.join(run.stagesRoot, `${sanitizeSegment(stageId)}.json`)
-  run.fileSystem.writeFileSync(targetPath, `${JSON.stringify({ stageId, ...result }, null, 2)}\n`)
+  run.fileSystem.writeFileSync(stageResultPath(run, stageId), `${JSON.stringify({ stageId, ...result }, null, 2)}\n`)
 }
 
 export function appendJournal(run, message, now = () => new Date()) {
@@ -38,6 +46,11 @@ export function appendJournal(run, message, now = () => new Date()) {
 
 export function runJournalPath(run) {
   return path.join(run.runRoot, 'journal.md')
+}
+
+export function stageResultPath(run, stageId) {
+  const encodedStageId = Buffer.from(String(stageId), 'utf8').toString('base64url')
+  return path.join(run.stagesRoot, `${encodedStageId}.json`)
 }
 
 export function sanitizeSegment(value) {
