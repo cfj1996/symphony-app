@@ -65,6 +65,48 @@ describe('workflow-engine', () => {
     assert.deepEqual(result, { status: 'paused', stageId: 'review' })
   })
 
+  it('completes immediately when a stage returns a complete gate', async () => {
+    const calls = []
+
+    const result = await runWorkflow({
+      workflow: {
+        id: 'default',
+        stages: [
+          { id: 'develop', agent: 'codex-local', gate: { onPass: 'review' } },
+          { id: 'review', agent: 'claude-reviewer', gate: { onPass: 'complete' } },
+        ],
+      },
+      agents: createAgentRegistry({
+        developResults: [{ gate: 'complete' }],
+        onCall: (stageId) => calls.push(stageId),
+      }),
+    })
+
+    assert.deepEqual(calls, ['develop'])
+    assert.deepEqual(result, { status: 'complete' })
+  })
+
+  it('pauses immediately when a stage returns a pause gate', async () => {
+    const calls = []
+
+    const result = await runWorkflow({
+      workflow: {
+        id: 'default',
+        stages: [
+          { id: 'develop', agent: 'codex-local', gate: { onPass: 'review' } },
+          { id: 'review', agent: 'claude-reviewer', gate: { onPass: 'complete' } },
+        ],
+      },
+      agents: createAgentRegistry({
+        developResults: [{ gate: 'pause' }],
+        onCall: (stageId) => calls.push(stageId),
+      }),
+    })
+
+    assert.deepEqual(calls, ['develop'])
+    assert.deepEqual(result, { status: 'paused', stageId: 'develop' })
+  })
+
   it('returns blocked for unknown agents and unknown next stages', async () => {
     const unknownAgent = await runWorkflow({
       workflow: {

@@ -55,6 +55,8 @@ export function resolveTransition(stage, result) {
       reason: result.reason ?? result.output?.reason ?? `Stage ${stage.id} returned blocked`,
     }
   }
+  if (result.gate === 'complete') return 'complete'
+  if (result.gate === 'pause') return 'pause'
 
   return normalizeGateTarget(stage.gate?.onPass)
 }
