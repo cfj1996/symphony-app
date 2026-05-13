@@ -12,6 +12,7 @@ import {
   formatStatusPanel,
   parseArgs,
   resolveConfigPaths,
+  runTerminalCommand,
 } from './symphony-terminal.mjs'
 
 const workspaceRoot = path.resolve('/workspace')
@@ -74,6 +75,34 @@ describe('parseArgs', () => {
   it('detects the poll-once command surface without requiring live adapters', () => {
     assert.equal(parseArgs(['--poll-once']).pollOnceEnabled, true)
     assert.equal(formatPollOnceNotice(), 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.')
+  })
+})
+
+describe('runTerminalCommand', () => {
+  it('prints only the poll-once notice and does not load config or status', () => {
+    const output = []
+
+    runTerminalCommand(
+      {
+        pollOnceEnabled: true,
+        config: path.join(appRoot, 'missing-config.json'),
+        root: symphonyRoot,
+        port: 4000,
+      },
+      {
+        loadConfig() {
+          throw new Error('config should not be loaded for --poll-once')
+        },
+        collectStatus() {
+          throw new Error('status should not be collected for --poll-once')
+        },
+        print(message) {
+          output.push(message)
+        },
+      },
+    )
+
+    assert.deepEqual(output, [formatPollOnceNotice()])
   })
 })
 

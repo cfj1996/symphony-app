@@ -251,21 +251,33 @@ export function formatPollOnceNotice() {
   return 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.'
 }
 
-function main() {
-  const args = parseArgs(process.argv.slice(2))
+export function runTerminalCommand(
+  args,
+  {
+    loadConfig = loadAppConfig,
+    collectStatus = collectAppStatus,
+    formatPanel = formatStatusPanel,
+    print = console.log,
+  } = {},
+) {
+  if (args.pollOnceEnabled) {
+    print(formatPollOnceNotice())
+    return
+  }
+
   const appRoot = path.dirname(args.config)
-  const config = loadAppConfig(args.config)
-  const status = collectAppStatus({
+  const config = loadConfig(args.config)
+  const status = collectStatus({
     appRoot,
     config,
     symphonyRoot: args.root,
   })
 
-  if (args.pollOnceEnabled) {
-    console.log(formatPollOnceNotice())
-  }
+  print(formatPanel(status, { port: args.port }))
+}
 
-  console.log(formatStatusPanel(status, { port: args.port }))
+function main() {
+  runTerminalCommand(parseArgs(process.argv.slice(2)))
 }
 
 function formatPlatforms(platforms) {
