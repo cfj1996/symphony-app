@@ -23,6 +23,73 @@
       "enabled": true
     }
   ],
+  "boards": [
+    {
+      "name": "Linear",
+      "kind": "linear",
+      "enabled": true,
+      "env": "LINEAR_API_KEY"
+    },
+    {
+      "name": "Tapd",
+      "kind": "tapd",
+      "enabled": false,
+      "env": "TAPD_ACCESS_TOKEN"
+    },
+    {
+      "name": "ZenTao",
+      "kind": "zentao",
+      "enabled": false,
+      "env": "ZENTAO_TOKEN"
+    }
+  ],
+  "workspace": {
+    "root": "runs/workspaces",
+    "cleanup": "keep"
+  },
+  "workflows": [
+    {
+      "name": "default-board-flow",
+      "board": "linear",
+      "activeStates": ["Todo", "In Progress"],
+      "terminalStates": ["Done", "Closed", "Cancelled", "Canceled"],
+      "stages": [
+        {
+          "name": "plan",
+          "agent": "gemini-planner"
+        },
+        {
+          "name": "implement",
+          "agent": "codex-local"
+        },
+        {
+          "name": "review",
+          "agent": "claude-reviewer"
+        }
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "gemini-planner",
+      "role": "planner",
+      "enabled": true
+    },
+    {
+      "name": "codex-local",
+      "role": "implementer",
+      "enabled": true
+    },
+    {
+      "name": "claude-reviewer",
+      "role": "reviewer",
+      "enabled": true
+    }
+  ],
+  "notifications": {
+    "enabled": true,
+    "channels": []
+  },
   "globalKnowledge": [
     "knowledge/company.md",
     "knowledge/engineering.md"

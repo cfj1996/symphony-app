@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import {
   buildLaunchCommand,
   collectAppStatus,
+  collectSymphonyInventory,
   collectSymphonyStatus,
   formatStatusPanel,
   resolveConfigPaths,
 } from './symphony-terminal.mjs'
 
+const workspaceRoot = path.resolve('/workspace')
+const appRoot = path.join(workspaceRoot, 'symphony-app')
+const symphonyRoot = path.join(workspaceRoot, 'symphony')
+const alphaRoot = path.join(workspaceRoot, 'alpha')
+const meilanRoot = path.join(workspaceRoot, 'meilan')
+const adminRoot = path.join(workspaceRoot, 'admin')
+
 const existingFiles = new Set([
-  '/workspace/symphony/README.md',
-  '/workspace/symphony/elixir/WORKFLOW.md',
-  '/workspace/symphony/elixir/mix.exs',
-  '/workspace/symphony/elixir/bin/symphony',
+  path.join(symphonyRoot, 'README.md'),
+  path.join(symphonyRoot, 'elixir', 'WORKFLOW.md'),
+  path.join(symphonyRoot, 'elixir', 'mix.exs'),
+  path.join(symphonyRoot, 'elixir', 'bin', 'symphony'),
 ])
 
 const fileSystem = {
@@ -23,25 +34,25 @@ const fileSystem = {
 
 describe('collectSymphonyStatus', () => {
   it('detects a build-ready Symphony Elixir workspace', () => {
-    const status = collectSymphonyStatus('/workspace/symphony', { fileSystem })
+    const status = collectSymphonyStatus(symphonyRoot, { fileSystem })
 
     assert.deepEqual(status.checks, [
-      { label: 'Repository', ok: true, path: '/workspace/symphony/README.md' },
-      { label: 'Workflow', ok: true, path: '/workspace/symphony/elixir/WORKFLOW.md' },
-      { label: 'Elixir project', ok: true, path: '/workspace/symphony/elixir/mix.exs' },
-      { label: 'CLI binary', ok: true, path: '/workspace/symphony/elixir/bin/symphony' },
+      { label: 'Repository', ok: true, path: path.join(symphonyRoot, 'README.md') },
+      { label: 'Workflow', ok: true, path: path.join(symphonyRoot, 'elixir', 'WORKFLOW.md') },
+      { label: 'Elixir project', ok: true, path: path.join(symphonyRoot, 'elixir', 'mix.exs') },
+      { label: 'CLI binary', ok: true, path: path.join(symphonyRoot, 'elixir', 'bin', 'symphony') },
     ])
     assert.equal(status.readyToRun, true)
   })
 
   it('marks the app as not ready when the CLI binary is missing', () => {
     const missingBinaryFs = {
-      existsSync(path) {
-        return path !== '/workspace/symphony/elixir/bin/symphony' && existingFiles.has(path)
+      existsSync(targetPath) {
+        return targetPath !== path.join(symphonyRoot, 'elixir', 'bin', 'symphony') && existingFiles.has(targetPath)
       },
     }
 
-    const status = collectSymphonyStatus('/workspace/symphony', { fileSystem: missingBinaryFs })
+    const status = collectSymphonyStatus(symphonyRoot, { fileSystem: missingBinaryFs })
 
     assert.equal(status.readyToRun, false)
     assert.match(status.nextSteps[0], /npm run symphony:build/)
@@ -51,15 +62,15 @@ describe('collectSymphonyStatus', () => {
 describe('buildLaunchCommand', () => {
   it('returns the guarded Symphony dashboard launch command', () => {
     assert.equal(
-      buildLaunchCommand('/workspace/symphony', 4000),
-      'cd /workspace/symphony/elixir && ./bin/symphony --i-understand-that-this-will-be-running-without-the-usual-guardrails --port 4000 ./WORKFLOW.md',
+      buildLaunchCommand(symphonyRoot, 4000),
+      `cd ${path.join(symphonyRoot, 'elixir')} && ./bin/symphony --i-understand-that-this-will-be-running-without-the-usual-guardrails --port 4000 ./WORKFLOW.md`,
     )
   })
 })
 
 describe('formatStatusPanel', () => {
   it('renders terminal-facing status and commands', () => {
-    const panel = formatStatusPanel(collectSymphonyStatus('/workspace/symphony', { fileSystem }), {
+    const panel = formatStatusPanel(collectSymphonyStatus(symphonyRoot, { fileSystem }), {
       port: 4000,
     })
 
@@ -77,19 +88,19 @@ describe('resolveConfigPaths', () => {
       projects: [
         {
           name: 'alpha',
-          path: '/workspace/alpha',
+          path: alphaRoot,
           knowledge: ['docs/spec.md'],
         },
       ],
     }
 
-    assert.deepEqual(resolveConfigPaths(config, '/workspace/symphony-app'), {
-      globalKnowledge: ['/workspace/symphony-app/knowledge/company.md'],
+    assert.deepEqual(resolveConfigPaths(config, appRoot), {
+      globalKnowledge: [path.join(appRoot, 'knowledge', 'company.md')],
       projects: [
         {
           name: 'alpha',
-          path: '/workspace/alpha',
-          knowledge: ['/workspace/alpha/docs/spec.md'],
+          path: alphaRoot,
+          knowledge: [path.join(alphaRoot, 'docs', 'spec.md')],
         },
       ],
     })
@@ -99,16 +110,16 @@ describe('resolveConfigPaths', () => {
 describe('collectAppStatus', () => {
   it('reports platforms, related projects, and knowledge readiness', () => {
     const appFiles = new Set([
-      '/workspace/symphony/README.md',
-      '/workspace/symphony/elixir/WORKFLOW.md',
-      '/workspace/symphony/elixir/mix.exs',
-      '/workspace/symphony-app/knowledge/company.md',
-      '/workspace/symphony-app/knowledge/engineering.md',
-      '/workspace/meilan',
-      '/workspace/meilan/README.md',
-      '/workspace/meilan/AGENTS.md',
-      '/workspace/admin',
-      '/workspace/admin/README.md',
+      path.join(symphonyRoot, 'README.md'),
+      path.join(symphonyRoot, 'elixir', 'WORKFLOW.md'),
+      path.join(symphonyRoot, 'elixir', 'mix.exs'),
+      path.join(appRoot, 'knowledge', 'company.md'),
+      path.join(appRoot, 'knowledge', 'engineering.md'),
+      meilanRoot,
+      path.join(meilanRoot, 'README.md'),
+      path.join(meilanRoot, 'AGENTS.md'),
+      adminRoot,
+      path.join(adminRoot, 'README.md'),
     ])
     const appFileSystem = {
       existsSync(targetPath) {
@@ -117,7 +128,7 @@ describe('collectAppStatus', () => {
     }
 
     const status = collectAppStatus({
-      appRoot: '/workspace/symphony-app',
+      appRoot,
       config: {
         platforms: [
           { name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY', enabled: true },
@@ -127,14 +138,14 @@ describe('collectAppStatus', () => {
         projects: [
           {
             name: 'meilan-oriental-page',
-            path: '/workspace/meilan',
+            path: meilanRoot,
             enabled: true,
             taskTypes: ['requirement', 'bug'],
             knowledge: ['README.md', 'AGENTS.md'],
           },
           {
             name: 'admin-modules',
-            path: '/workspace/admin',
+            path: adminRoot,
             enabled: true,
             taskTypes: ['bug'],
             knowledge: ['README.md', 'docs/contracts.md'],
@@ -143,7 +154,7 @@ describe('collectAppStatus', () => {
       },
       env: { LINEAR_API_KEY: 'token' },
       fileSystem: appFileSystem,
-      symphonyRoot: '/workspace/symphony',
+      symphonyRoot,
     })
 
     assert.equal(status.platforms[0].configured, true)
@@ -153,16 +164,96 @@ describe('collectAppStatus', () => {
     assert.equal(status.globalKnowledge.every((item) => item.ok), true)
   })
 
+  it('resolves boards, workspace, workflows, and agents for board-driven runtime status', () => {
+    const status = collectAppStatus({
+      appRoot,
+      config: {
+        boards: [
+          { name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' },
+          { name: 'Tapd', kind: 'tapd', enabled: false, env: 'TAPD_ACCESS_TOKEN' },
+        ],
+        workspace: {
+          root: 'runs/workspaces',
+          cleanup: 'keep',
+        },
+        workflows: [
+          {
+            name: 'default-board-flow',
+            board: 'linear',
+            activeStates: ['Ready'],
+            terminalStates: ['Shipped'],
+            stages: ['plan', 'implement'],
+          },
+          {
+            name: 'empty-flow',
+            board: 'tapd',
+          },
+        ],
+        agents: [
+          { name: 'codex-local', role: 'implementer' },
+          { name: 'claude-reviewer', role: 'reviewer', enabled: false },
+        ],
+        platforms: [],
+        globalKnowledge: [],
+        projects: [],
+      },
+      env: { LINEAR_API_KEY: 'token' },
+      fileSystem,
+      symphonyRoot,
+    })
+
+    assert.deepEqual(status.boards, [
+      {
+        name: 'Linear',
+        kind: 'linear',
+        env: 'LINEAR_API_KEY',
+        enabled: true,
+        configured: true,
+      },
+      {
+        name: 'Tapd',
+        kind: 'tapd',
+        enabled: false,
+        env: 'TAPD_ACCESS_TOKEN',
+        configured: false,
+      },
+    ])
+    assert.deepEqual(status.workspace, {
+      root: path.join(appRoot, 'runs', 'workspaces'),
+      cleanup: 'keep',
+    })
+    assert.deepEqual(status.workflows, [
+      {
+        name: 'default-board-flow',
+        board: 'linear',
+        activeStates: ['Ready'],
+        terminalStates: ['Shipped'],
+        stages: ['plan', 'implement'],
+      },
+      {
+        name: 'empty-flow',
+        board: 'tapd',
+        activeStates: ['Todo', 'In Progress'],
+        terminalStates: ['Done', 'Closed', 'Cancelled', 'Canceled'],
+        stages: [],
+      },
+    ])
+    assert.deepEqual(status.agents, [
+      { name: 'codex-local', role: 'implementer', enabled: true },
+      { name: 'claude-reviewer', role: 'reviewer', enabled: false },
+    ])
+  })
+
   it('renders the company control-console shape in the terminal panel', () => {
     const status = collectAppStatus({
-      appRoot: '/workspace/symphony-app',
+      appRoot,
       config: {
         platforms: [{ name: 'Manual Intake', kind: 'manual', enabled: true }],
         globalKnowledge: ['knowledge/company.md'],
         projects: [
           {
             name: 'meilan-oriental-page',
-            path: '/workspace/meilan',
+            path: meilanRoot,
             enabled: true,
             taskTypes: ['requirement', 'bug'],
             knowledge: ['README.md'],
@@ -170,7 +261,7 @@ describe('collectAppStatus', () => {
         ],
       },
       fileSystem,
-      symphonyRoot: '/workspace/symphony',
+      symphonyRoot,
     })
 
     const panel = formatStatusPanel(status, { port: 4000 })
@@ -182,4 +273,122 @@ describe('collectAppStatus', () => {
     assert.match(panel, /Global Knowledge/)
     assert.match(panel, /Task Flow/)
   })
+
+  it('renders boards, workspace, workflows, and agents in the app status panel', () => {
+    const status = collectAppStatus({
+      appRoot,
+      config: {
+        boards: [{ name: 'Linear', kind: 'linear', env: 'LINEAR_API_KEY' }],
+        workspace: { root: 'runs/workspaces' },
+        workflows: [
+          {
+            name: 'default-board-flow',
+            board: 'linear',
+            stages: [{ name: 'plan', agent: 'gemini-planner' }],
+          },
+        ],
+        agents: [{ name: 'codex-local', role: 'implementer' }],
+        platforms: [],
+        globalKnowledge: [],
+        projects: [],
+      },
+      env: { LINEAR_API_KEY: 'token' },
+      fileSystem,
+      symphonyRoot,
+      inventory: {
+        totalFiles: 0,
+        sourceModules: 0,
+        testFiles: 0,
+        webModules: 0,
+        entryPoints: [],
+      },
+    })
+
+    const panel = formatStatusPanel(status, { port: 4000 })
+
+    assert.match(panel, /Boards/)
+    assert.match(panel, /Linear\s+READY/)
+    assert.match(panel, /Workspace/)
+    assert.match(panel, new RegExp(escapeRegExp(path.join(appRoot, 'runs', 'workspaces'))))
+    assert.match(panel, /Workflows/)
+    assert.match(panel, /default-board-flow/)
+    assert.match(panel, /stages: plan -> gemini-planner/)
+    assert.match(panel, /Agents/)
+    assert.match(panel, /codex-local/)
+  })
 })
+
+describe('collectSymphonyInventory', () => {
+  it('counts source modules, web modules, tests, and secondary-development entry points', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'symphony-inventory-'))
+
+    writeFixture(tempRoot, 'README.md')
+    writeFixture(tempRoot, 'SPEC.md')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir/orchestrator.ex')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir/agent_runner.ex')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir/prompt_builder.ex')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir/linear/adapter.ex')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir_web/router.ex')
+    writeFixture(tempRoot, 'elixir/lib/symphony_elixir_web/live/dashboard_live.ex')
+    writeFixture(tempRoot, 'elixir/test/symphony_elixir/orchestrator_status_test.exs')
+    writeFixture(tempRoot, 'elixir/test/symphony_elixir/status_dashboard_snapshot_test.exs')
+
+    const inventory = collectSymphonyInventory(tempRoot)
+
+    assert.equal(inventory.totalFiles, 10)
+    assert.equal(inventory.sourceModules, 6)
+    assert.equal(inventory.testFiles, 2)
+    assert.equal(inventory.webModules, 2)
+    assert.deepEqual(inventory.entryPoints.map((entry) => entry.label), [
+      'Task orchestration',
+      'Agent execution',
+      'Prompt/context building',
+      'Linear tracker adapter',
+      'Dashboard route layer',
+      'Live dashboard UI',
+    ])
+  })
+
+  it('renders the reference project inventory in the terminal panel', () => {
+    const status = collectAppStatus({
+      appRoot,
+      config: {
+        platforms: [{ name: 'Manual Intake', kind: 'manual', enabled: true }],
+        globalKnowledge: [],
+        projects: [],
+      },
+      fileSystem,
+      symphonyRoot,
+      inventory: {
+        totalFiles: 47,
+        sourceModules: 37,
+        testFiles: 33,
+        webModules: 9,
+        entryPoints: [
+          {
+            label: 'Task orchestration',
+            path: path.join(symphonyRoot, 'elixir', 'lib', 'symphony_elixir', 'orchestrator.ex'),
+            ok: true,
+          },
+        ],
+      },
+    })
+
+    const panel = formatStatusPanel(status, { port: 4000 })
+
+    assert.match(panel, /Reference Project Inventory/)
+    assert.match(panel, /source modules: 37/)
+    assert.match(panel, /test files: 33/)
+    assert.match(panel, /Task orchestration/)
+  })
+})
+
+function writeFixture(root, relativePath) {
+  const targetPath = path.join(root, relativePath)
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+  fs.writeFileSync(targetPath, '')
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}

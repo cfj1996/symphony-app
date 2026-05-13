@@ -3,6 +3,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  resolveAgents,
+  resolveBoardRuntime,
+  resolveFrom,
+  resolveWorkspaceConfig,
+  resolveWorkflows,
+} from './lib/config.mjs'
 
 const DEFAULT_PORT = 4000
 const DEFAULT_CONFIG_FILE = 'symphony-app.config.json'
@@ -36,6 +43,7 @@ export function collectAppStatus({
   env = process.env,
   fileSystem = fs,
   symphonyRoot = path.resolve(appRoot, '..', 'symphony'),
+  inventory,
 } = {}) {
   const resolvedConfig = resolveConfigPaths(config, appRoot)
   const symphony = collectSymphonyStatus(symphonyRoot, { fileSystem })
@@ -43,11 +51,16 @@ export function collectAppStatus({
   return {
     appRoot: path.resolve(appRoot),
     symphony,
+    inventory: inventory ?? collectSymphonyInventory(symphonyRoot, { fileSystem }),
     platforms: (resolvedConfig.platforms ?? []).map((platform) => ({
       ...platform,
       enabled: platform.enabled !== false,
       configured: platform.env ? Boolean(env[platform.env]) : true,
     })),
+    boards: resolveBoardRuntime(resolvedConfig.boards ?? [], { env }),
+    workspace: resolveWorkspaceConfig(resolvedConfig.workspace, appRoot),
+    workflows: resolveWorkflows(resolvedConfig.workflows ?? []),
+    agents: resolveAgents(resolvedConfig.agents ?? []),
     globalKnowledge: resolvedConfig.globalKnowledge.map((knowledgePath) => checkPath('Knowledge', knowledgePath, fileSystem)),
     projects: resolvedConfig.projects.map((project) => ({
       ...project,
@@ -55,6 +68,29 @@ export function collectAppStatus({
       available: fileSystem.existsSync(project.path),
       knowledge: project.knowledge.map((knowledgePath) => checkPath('Knowledge', knowledgePath, fileSystem)),
     })),
+  }
+}
+
+export function collectSymphonyInventory(symfonyRoot, { fileSystem = fs } = {}) {
+  const root = path.resolve(symfonyRoot)
+  const files = listFiles(root, fileSystem)
+  const sourceFiles = files.filter((file) => file.startsWith(path.join(root, 'elixir', 'lib')) && file.endsWith('.ex'))
+  const testFiles = files.filter((file) => file.startsWith(path.join(root, 'elixir', 'test')) && file.endsWith('.exs'))
+  const webFiles = sourceFiles.filter((file) => file.includes(`${path.sep}symphony_elixir_web${path.sep}`))
+
+  return {
+    totalFiles: files.length,
+    sourceModules: sourceFiles.length,
+    testFiles: testFiles.length,
+    webModules: webFiles.length,
+    entryPoints: [
+      inventoryEntry('Task orchestration', root, 'elixir/lib/symphony_elixir/orchestrator.ex', fileSystem),
+      inventoryEntry('Agent execution', root, 'elixir/lib/symphony_elixir/agent_runner.ex', fileSystem),
+      inventoryEntry('Prompt/context building', root, 'elixir/lib/symphony_elixir/prompt_builder.ex', fileSystem),
+      inventoryEntry('Linear tracker adapter', root, 'elixir/lib/symphony_elixir/linear/adapter.ex', fileSystem),
+      inventoryEntry('Dashboard route layer', root, 'elixir/lib/symphony_elixir_web/router.ex', fileSystem),
+      inventoryEntry('Live dashboard UI', root, 'elixir/lib/symphony_elixir_web/live/dashboard_live.ex', fileSystem),
+    ],
   }
 }
 
@@ -135,11 +171,26 @@ function formatAppStatusPanel(status, { port = DEFAULT_PORT } = {}) {
     'Platforms',
     ...formatPlatforms(status.platforms),
     '',
+    'Boards',
+    ...formatBoards(status.boards),
+    '',
+    'Workspace',
+    ...formatWorkspace(status.workspace),
+    '',
+    'Workflows',
+    ...formatWorkflows(status.workflows),
+    '',
+    'Agents',
+    ...formatAgents(status.agents),
+    '',
     'Projects',
     ...formatProjects(status.projects),
     '',
     'Global Knowledge',
     ...formatKnowledge(status.globalKnowledge),
+    '',
+    'Reference Project Inventory',
+    ...formatInventory(status.inventory),
     '',
     'Symphony Runtime',
     ...status.symphony.checks.map((check) => `  ${check.label.padEnd(14)} ${check.ok ? 'OK' : 'MISSING'}  ${check.path}`),
@@ -219,6 +270,59 @@ function formatPlatforms(platforms) {
   })
 }
 
+function formatBoards(boards) {
+  if (boards.length === 0) {
+    return ['  No boards configured']
+  }
+
+  return boards.map((board) => {
+    const state = board.enabled ? (board.configured ? 'READY' : 'NEEDS ENV') : 'DISABLED'
+    const envLabel = board.env ? ` env:${board.env}` : ''
+    return `  ${board.name.padEnd(18)} ${state.padEnd(9)} ${board.kind}${envLabel}`
+  })
+}
+
+function formatWorkspace(workspace) {
+  if (!workspace) {
+    return ['  No workspace configured']
+  }
+
+  const cleanup = workspace.cleanup ? ` cleanup:${workspace.cleanup}` : ''
+  return [`  root: ${workspace.root}${cleanup}`]
+}
+
+function formatWorkflows(workflows) {
+  if (workflows.length === 0) {
+    return ['  No workflows configured']
+  }
+
+  return workflows.flatMap((workflow) => [
+    `  ${workflow.name.padEnd(24)} board:${workflow.board ?? 'any'}`,
+    `    active: ${workflow.activeStates.join(', ')}`,
+    `    terminal: ${workflow.terminalStates.join(', ')}`,
+    `    stages: ${workflow.stages.map(formatWorkflowStage).join(', ') || 'none'}`,
+  ])
+}
+
+function formatWorkflowStage(stage) {
+  if (typeof stage === 'string') {
+    return stage
+  }
+
+  return stage.agent ? `${stage.name} -> ${stage.agent}` : stage.name
+}
+
+function formatAgents(agents) {
+  if (agents.length === 0) {
+    return ['  No agents configured']
+  }
+
+  return agents.map((agent) => {
+    const state = agent.enabled ? 'READY' : 'DISABLED'
+    return `  ${agent.name.padEnd(18)} ${state.padEnd(8)} ${agent.role ?? 'agent'}`
+  })
+}
+
 function formatProjects(projects) {
   if (projects.length === 0) {
     return ['  No projects configured']
@@ -244,12 +348,66 @@ function formatKnowledge(knowledgeItems) {
   return knowledgeItems.map((knowledge) => `  ${knowledge.ok ? 'OK' : 'MISSING'} ${knowledge.path}`)
 }
 
-function resolveFrom(root, targetPath) {
-  if (!targetPath) {
-    return root
+function formatInventory(inventory) {
+  if (!inventory) {
+    return ['  Inventory unavailable']
   }
 
-  return path.isAbsolute(targetPath) ? path.normalize(targetPath) : path.resolve(root, targetPath)
+  return [
+    `  files: ${inventory.totalFiles}; source modules: ${inventory.sourceModules}; test files: ${inventory.testFiles}; web modules: ${inventory.webModules}`,
+    ...inventory.entryPoints.map((entry) => `  ${entry.label.padEnd(24)} ${entry.ok ? 'OK' : 'MISSING'}  ${entry.path}`),
+  ]
+}
+
+function inventoryEntry(label, root, relativePath, fileSystem) {
+  const targetPath = path.join(root, ...relativePath.split('/'))
+
+  return {
+    label,
+    path: targetPath,
+    ok: fileSystem.existsSync(targetPath),
+  }
+}
+
+function listFiles(root, fileSystem) {
+  if (typeof fileSystem.readdirSync !== 'function' || typeof fileSystem.statSync !== 'function') {
+    return []
+  }
+
+  const files = []
+  const ignoredDirectories = new Set(['.git', '_build', 'deps'])
+
+  function visit(directory) {
+    let entries
+
+    try {
+      entries = fileSystem.readdirSync(directory)
+    } catch {
+      return
+    }
+
+    for (const entry of entries) {
+      const entryPath = path.join(directory, entry)
+      let stats
+
+      try {
+        stats = fileSystem.statSync(entryPath)
+      } catch {
+        continue
+      }
+
+      if (stats.isDirectory()) {
+        if (!ignoredDirectories.has(entry)) {
+          visit(entryPath)
+        }
+      } else if (stats.isFile()) {
+        files.push(entryPath)
+      }
+    }
+  }
+
+  visit(root)
+  return files
 }
 
 const currentFile = fileURLToPath(import.meta.url)
