@@ -230,10 +230,11 @@ function boxed(lines) {
   return [border, ...body, border].join('\n')
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const portIndex = argv.indexOf('--port')
   const rootIndex = argv.indexOf('--root')
   const configIndex = argv.indexOf('--config')
+  const pollOnceEnabled = argv.includes('--poll-once')
 
   return {
     port: portIndex >= 0 && argv[portIndex + 1] ? Number(argv[portIndex + 1]) : DEFAULT_PORT,
@@ -242,7 +243,12 @@ function parseArgs(argv) {
       configIndex >= 0 && argv[configIndex + 1]
         ? path.resolve(argv[configIndex + 1])
         : path.resolve(DEFAULT_CONFIG_FILE),
+    pollOnceEnabled,
   }
+}
+
+export function formatPollOnceNotice() {
+  return 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.'
 }
 
 function main() {
@@ -254,6 +260,10 @@ function main() {
     config,
     symphonyRoot: args.root,
   })
+
+  if (args.pollOnceEnabled) {
+    console.log(formatPollOnceNotice())
+  }
 
   console.log(formatStatusPanel(status, { port: args.port }))
 }

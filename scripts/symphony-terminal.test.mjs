@@ -8,7 +8,9 @@ import {
   collectAppStatus,
   collectSymphonyInventory,
   collectSymphonyStatus,
+  formatPollOnceNotice,
   formatStatusPanel,
+  parseArgs,
   resolveConfigPaths,
 } from './symphony-terminal.mjs'
 
@@ -65,6 +67,13 @@ describe('buildLaunchCommand', () => {
       buildLaunchCommand(symphonyRoot, 4000),
       `cd ${path.join(symphonyRoot, 'elixir')} && ./bin/symphony --i-understand-that-this-will-be-running-without-the-usual-guardrails --port 4000 ./WORKFLOW.md`,
     )
+  })
+})
+
+describe('parseArgs', () => {
+  it('detects the poll-once command surface without requiring live adapters', () => {
+    assert.equal(parseArgs(['--poll-once']).pollOnceEnabled, true)
+    assert.equal(formatPollOnceNotice(), 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.')
   })
 })
 
