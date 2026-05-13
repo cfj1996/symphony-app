@@ -111,19 +111,102 @@ describe('board adapters', () => {
     })
   })
 
-  it('exposes a skeletal Linear adapter and requires fetch only when listing candidates', async () => {
+  it('requires a Linear API key before listing candidates or posting comments', async () => {
     const adapter = createBoardAdapter(
       { id: 'linear-eng', kind: 'linear', name: 'Linear Engineering' },
-      { fetchImpl: undefined },
+      { env: {}, fetchImpl: undefined },
     )
 
     assert.equal(adapter.kind, 'linear')
     assert.equal(adapter.name, 'Linear Engineering')
     assert.equal(adapter.source, 'linear-eng')
-    assert.deepEqual(await adapter.postTaskComment('ENG-42', 'hello'), {
-      skipped: true,
-      reason: 'linear comments are not implemented yet',
-    })
-    await assert.rejects(() => adapter.listCandidateTasks(), /Linear adapter requires fetch/)
+    await assert.rejects(() => adapter.listCandidateTasks(), /Linear adapter requires LINEAR_API_KEY/)
+    await assert.rejects(() => adapter.postTaskComment('issue-id', 'hello'), /Linear adapter requires LINEAR_API_KEY/)
+  })
+
+  it('fetches Linear candidate issues with active state filtering', async () => {
+    const requests = []
+    const adapter = createBoardAdapter(
+      { id: 'linear-eng', kind: 'linear', name: 'Linear Engineering', env: 'LINEAR_API_KEY', activeStates: ['Todo'] },
+      {
+        env: { LINEAR_API_KEY: 'token' },
+        fetchImpl: async (url, init) => {
+          requests.push({ url, init, body: JSON.parse(init.body) })
+          return {
+            ok: true,
+            async json() {
+              return {
+                data: {
+                  issues: {
+                    nodes: [
+                      {
+                        id: 'issue-id',
+                        identifier: 'ENG-42',
+                        title: 'Fix checkout',
+                        description: 'Checkout fails',
+                        url: 'https://linear.app/acme/issue/ENG-42',
+                        state: { name: 'Todo' },
+                        labels: { nodes: [{ name: 'symphony' }] },
+                        project: { name: 'Symphony' },
+                      },
+                    ],
+                  },
+                },
+              }
+            },
+          }
+        },
+      },
+    )
+
+    const tasks = await adapter.listCandidateTasks()
+
+    assert.equal(requests[0].url, 'https://api.linear.app/graphql')
+    assert.equal(requests[0].init.method, 'POST')
+    assert.equal(requests[0].init.headers.Authorization, 'Bearer token')
+    assert.deepEqual(requests[0].body.variables.filter, { state: { name: { in: ['Todo'] } } })
+    assert.deepEqual(tasks.map((task) => task.identifier), ['ENG-42'])
+    assert.equal(tasks[0].source, 'linear-eng')
+  })
+
+  it('posts Linear task comments through commentCreate', async () => {
+    const requests = []
+    const adapter = createBoardAdapter(
+      { id: 'linear-eng', kind: 'linear', env: 'LINEAR_API_KEY' },
+      {
+        env: { LINEAR_API_KEY: 'token' },
+        fetchImpl: async (url, init) => {
+          requests.push({ url, init, body: JSON.parse(init.body) })
+          return {
+            ok: true,
+            async json() {
+              return { data: { commentCreate: { success: true, comment: { id: 'comment-id', url: 'https://linear/comment' } } } }
+            },
+          }
+        },
+      },
+    )
+
+    const result = await adapter.postTaskComment('issue-id', 'Started run')
+
+    assert.deepEqual(requests[0].body.variables.input, { issueId: 'issue-id', body: 'Started run' })
+    assert.deepEqual(result, { success: true, commentId: 'comment-id', url: 'https://linear/comment' })
+  })
+
+  it('surfaces Linear GraphQL errors', async () => {
+    const adapter = createBoardAdapter(
+      { id: 'linear-eng', kind: 'linear', env: 'LINEAR_API_KEY' },
+      {
+        env: { LINEAR_API_KEY: 'token' },
+        fetchImpl: async () => ({
+          ok: true,
+          async json() {
+            return { errors: [{ message: 'bad filter' }] }
+          },
+        }),
+      },
+    )
+
+    await assert.rejects(() => adapter.listCandidateTasks(), /Linear GraphQL error: bad filter/)
   })
 })

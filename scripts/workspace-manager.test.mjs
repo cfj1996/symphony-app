@@ -44,6 +44,51 @@ describe('workspace-manager', () => {
     assert.deepEqual(commands, [{ command: 'echo boot', cwd: canonicalPath }])
   })
 
+  it('copies project source into the isolated workspace before bootstrap', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
+    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-project-'))
+    fs.writeFileSync(path.join(projectRoot, 'README.md'), 'source docs')
+    fs.mkdirSync(path.join(projectRoot, 'src'))
+    fs.writeFileSync(path.join(projectRoot, 'src', 'index.js'), 'console.log("hello")')
+    fs.mkdirSync(path.join(projectRoot, 'node_modules'))
+    fs.writeFileSync(path.join(projectRoot, 'node_modules', 'ignored.js'), 'heavy')
+
+    const workspace = await createProjectWorkspace({
+      workspaceRoot: root,
+      task: { source: 'linear', identifier: 'ENG-42' },
+      project: { name: 'admin app', path: projectRoot },
+      runCommand: async () => ({ status: 0, stdout: '', stderr: '' }),
+    })
+
+    assert.equal(fs.readFileSync(path.join(workspace.path, 'README.md'), 'utf8'), 'source docs')
+    assert.equal(fs.readFileSync(path.join(workspace.path, 'src', 'index.js'), 'utf8'), 'console.log("hello")')
+    assert.equal(fs.existsSync(path.join(workspace.path, 'node_modules', 'ignored.js')), false)
+  })
+
+  it('clears stale workspace contents before copying project source', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
+    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-project-'))
+    fs.writeFileSync(path.join(projectRoot, 'README.md'), 'current')
+
+    const workspace = await createProjectWorkspace({
+      workspaceRoot: root,
+      task: { source: 'linear', identifier: 'ENG-42' },
+      project: { name: 'admin app', path: projectRoot },
+      runCommand: async () => ({ status: 0, stdout: '', stderr: '' }),
+    })
+    fs.writeFileSync(path.join(workspace.path, 'stale.txt'), 'old')
+
+    await createProjectWorkspace({
+      workspaceRoot: root,
+      task: { source: 'linear', identifier: 'ENG-42' },
+      project: { name: 'admin app', path: projectRoot },
+      runCommand: async () => ({ status: 0, stdout: '', stderr: '' }),
+    })
+
+    assert.equal(fs.existsSync(path.join(workspace.path, 'stale.txt')), false)
+    assert.equal(fs.readFileSync(path.join(workspace.path, 'README.md'), 'utf8'), 'current')
+  })
+
   it('replaces a non-directory workspace path with a directory', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
     const workspacePath = path.join(root, 'linear', 'ENG-42', 'admin_app')

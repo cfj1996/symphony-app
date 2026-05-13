@@ -44,6 +44,16 @@ export function appendJournal(run, message, now = () => new Date()) {
   run.fileSystem.appendFileSync(runJournalPath(run), `- ${now().toISOString()} ${message}\n`)
 }
 
+export function updateRunMetadata(run, patch, now = () => new Date()) {
+  run.metadata = {
+    ...run.metadata,
+    ...patch,
+    updatedAt: now().toISOString(),
+  }
+  run.fileSystem.writeFileSync(path.join(run.runRoot, 'run.json'), `${JSON.stringify(run.metadata, null, 2)}\n`)
+  return run.metadata
+}
+
 export function runJournalPath(run) {
   return path.join(run.runRoot, 'journal.md')
 }

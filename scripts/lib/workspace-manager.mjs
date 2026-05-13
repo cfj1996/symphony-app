@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+const DEFAULT_COPY_EXCLUDES = new Set(['.git', 'node_modules', 'dist', 'dist-ssr', '.next', 'coverage', '_build', 'deps'])
+
 export async function createProjectWorkspace({
   workspaceRoot,
   task,
@@ -19,6 +21,7 @@ export async function createProjectWorkspace({
   assertInsideRoot(root, workspacePath)
   validateExistingAncestors(root, workspacePath, fileSystem)
 
+  const shouldClearExistingWorkspace = Boolean(project.path)
   if (fileSystem.existsSync(workspacePath)) {
     const workspaceStats = fileSystem.lstatSync(workspacePath)
     if (workspaceStats.isSymbolicLink?.()) {
@@ -30,12 +33,23 @@ export async function createProjectWorkspace({
 
     if (!workspaceStats.isDirectory()) {
       fileSystem.rmSync(workspacePath, { recursive: true, force: true })
+    } else if (shouldClearExistingWorkspace) {
+      fileSystem.rmSync(workspacePath, { recursive: true, force: true })
     }
   }
 
   fileSystem.mkdirSync(workspacePath, { recursive: true })
   const canonicalWorkspacePath = fileSystem.realpathSync(workspacePath)
   assertInsideRoot(root, canonicalWorkspacePath)
+
+  if (project.path) {
+    copyProjectSource({
+      sourceRoot: project.path,
+      destinationRoot: canonicalWorkspacePath,
+      excludes: new Set([...(project.copyExcludes ?? []), ...DEFAULT_COPY_EXCLUDES]),
+      fileSystem,
+    })
+  }
 
   if (project.bootstrap) {
     const result = await runCommand(project.bootstrap, { cwd: canonicalWorkspacePath })
@@ -46,6 +60,44 @@ export async function createProjectWorkspace({
   }
 
   return { path: canonicalWorkspacePath, projectName: project.name }
+}
+
+function copyProjectSource({ sourceRoot, destinationRoot, excludes, fileSystem }) {
+  if (!fileSystem.existsSync(sourceRoot)) {
+    throw new Error(`Project source path does not exist: ${sourceRoot}`)
+  }
+
+  const source = fileSystem.realpathSync(path.resolve(sourceRoot))
+  const destination = fileSystem.realpathSync(destinationRoot)
+  copyDirectoryContents(source, destination, { sourceRoot: source, excludes, fileSystem })
+}
+
+function copyDirectoryContents(sourceDirectory, destinationDirectory, options) {
+  const { sourceRoot, excludes, fileSystem } = options
+  const entries = fileSystem.readdirSync(sourceDirectory)
+
+  for (const entry of entries) {
+    if (excludes.has(entry)) {
+      continue
+    }
+
+    const sourcePath = path.join(sourceDirectory, entry)
+    const relativePath = path.relative(sourceRoot, sourcePath)
+    const destinationPath = path.join(destinationDirectory, relativePath)
+    const stats = fileSystem.lstatSync(sourcePath)
+
+    if (stats.isSymbolicLink?.()) {
+      continue
+    }
+
+    if (stats.isDirectory()) {
+      fileSystem.mkdirSync(destinationPath, { recursive: true })
+      copyDirectoryContents(sourcePath, destinationDirectory, options)
+    } else if (stats.isFile()) {
+      fileSystem.mkdirSync(path.dirname(destinationPath), { recursive: true })
+      fileSystem.copyFileSync(sourcePath, destinationPath)
+    }
+  }
 }
 
 export function sanitizeSegment(value) {

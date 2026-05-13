@@ -10,6 +10,10 @@ import {
   resolveWorkspaceConfig,
   resolveWorkflows,
 } from './lib/config.mjs'
+import { createBoardAdapter } from './lib/board-adapters.mjs'
+import { loadRunLocks, pollOnce } from './lib/poller.mjs'
+import { runProcess } from './lib/process-runner.mjs'
+import { startBoardRun } from './lib/run-orchestrator.mjs'
 
 const DEFAULT_PORT = 4000
 const DEFAULT_CONFIG_FILE = 'symphony-app.config.json'
@@ -196,7 +200,7 @@ function formatAppStatusPanel(status, { port = DEFAULT_PORT } = {}) {
     ...status.symphony.checks.map((check) => `  ${check.label.padEnd(14)} ${check.ok ? 'OK' : 'MISSING'}  ${check.path}`),
     '',
     'Task Flow',
-    '  1. Pull or enter a task from the configured platform.',
+    '  1. Pull a task from the configured board.',
     '  2. Select one or more related projects.',
     '  3. Load company knowledge plus selected project knowledge.',
     '  4. Create isolated workspaces and run the Symphony agent workflow.',
@@ -204,6 +208,7 @@ function formatAppStatusPanel(status, { port = DEFAULT_PORT } = {}) {
     '',
     'Commands',
     '  npm run symphony        Show this terminal control console',
+    '  npm run symphony -- --poll-once  Pull board tasks and start matching workflows',
     '  npm run symphony:build  Install/build the Symphony Elixir CLI',
     '  npm run symphony:run    Start Symphony with the local dashboard',
     '',
@@ -248,36 +253,104 @@ export function parseArgs(argv) {
 }
 
 export function formatPollOnceNotice() {
-  return 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.'
+  return 'Poll-once will pull candidate board tasks and start matching agent workflows.'
 }
 
-export function runTerminalCommand(
+export async function runTerminalCommand(
   args,
   {
     loadConfig = loadAppConfig,
     collectStatus = collectAppStatus,
     formatPanel = formatStatusPanel,
+    pollOnceCommand = runPollOnceCommand,
+    env = process.env,
+    fetchImpl = globalThis.fetch,
+    runCommand = runProcess,
+    fileSystem = fs,
     print = console.log,
   } = {},
 ) {
+  const appRoot = path.dirname(args.config)
+  const config = loadConfig(args.config, { fileSystem })
+
   if (args.pollOnceEnabled) {
-    print(formatPollOnceNotice())
-    return
+    const result = await pollOnceCommand({
+      appRoot,
+      config,
+      env,
+      fetchImpl,
+      runCommand,
+      fileSystem,
+    })
+    print(formatPollOnceResult(result))
+    return result
   }
 
-  const appRoot = path.dirname(args.config)
-  const config = loadConfig(args.config)
   const status = collectStatus({
     appRoot,
     config,
     symphonyRoot: args.root,
+    env,
+    fileSystem,
   })
 
   print(formatPanel(status, { port: args.port }))
 }
 
-function main() {
-  runTerminalCommand(parseArgs(process.argv.slice(2)))
+export async function runPollOnceCommand({
+  appRoot,
+  config,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  runCommand = runProcess,
+  fileSystem = fs,
+} = {}) {
+  const resolvedConfig = resolveConfigPaths(config, appRoot)
+  const workflows = resolveWorkflows(resolvedConfig.workflows ?? [])
+  const workflow = workflows[0]
+  if (!workflow) {
+    throw new Error('No workflow configured for --poll-once')
+  }
+
+  const board = (resolvedConfig.boards ?? []).find((candidate) => candidate.id === workflow.board) ?? resolvedConfig.boards?.[0]
+  if (!board) {
+    throw new Error(`No board configured for workflow ${workflow.id ?? workflow.name}`)
+  }
+
+  const boardAdapter = createBoardAdapter(
+    { ...board, activeStates: workflow.activeStates },
+    { env, fetchImpl },
+  )
+  const runsRoot = resolveFrom(appRoot, resolvedConfig.runs?.root ?? 'runs')
+
+  return pollOnce({
+    boardAdapter,
+    locks: loadRunLocks({ runsRoot, fileSystem }),
+    startRun: async (task) => {
+      const result = await startBoardRun({
+        appRoot,
+        config: resolvedConfig,
+        task,
+        workflow,
+        runCommand,
+        fileSystem,
+      })
+      return result
+    },
+  })
+}
+
+export function formatPollOnceResult(result) {
+  return [
+    'Poll-once complete',
+    `  scanned: ${result.scanned}`,
+    `  started: ${result.started}`,
+    ...(result.commentsFailed ? [`  comments failed: ${result.commentsFailed}`] : []),
+  ].join('\n')
+}
+
+async function main() {
+  await runTerminalCommand(parseArgs(process.argv.slice(2)))
 }
 
 function formatPlatforms(platforms) {
@@ -481,5 +554,8 @@ function listFiles(root, fileSystem) {
 const currentFile = fileURLToPath(import.meta.url)
 
 if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
-  main()
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  })
 }

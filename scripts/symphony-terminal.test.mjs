@@ -12,6 +12,7 @@ import {
   formatStatusPanel,
   parseArgs,
   resolveConfigPaths,
+  runPollOnceCommand,
   runTerminalCommand,
 } from './symphony-terminal.mjs'
 
@@ -74,27 +75,31 @@ describe('buildLaunchCommand', () => {
 describe('parseArgs', () => {
   it('detects the poll-once command surface without requiring live adapters', () => {
     assert.equal(parseArgs(['--poll-once']).pollOnceEnabled, true)
-    assert.equal(formatPollOnceNotice(), 'Poll-once command is configured; live adapter execution is enabled in the poller integration task.')
+    assert.equal(formatPollOnceNotice(), 'Poll-once will pull candidate board tasks and start matching agent workflows.')
   })
 })
 
 describe('runTerminalCommand', () => {
-  it('prints only the poll-once notice and does not load config or status', () => {
+  it('runs the poll-once command path with loaded config', async () => {
     const output = []
 
-    runTerminalCommand(
+    await runTerminalCommand(
       {
         pollOnceEnabled: true,
-        config: path.join(appRoot, 'missing-config.json'),
+        config: path.join(appRoot, 'symphony-app.config.json'),
         root: symphonyRoot,
         port: 4000,
       },
       {
         loadConfig() {
-          throw new Error('config should not be loaded for --poll-once')
+          return { boards: [], workflows: [] }
         },
         collectStatus() {
           throw new Error('status should not be collected for --poll-once')
+        },
+        async pollOnceCommand({ config }) {
+          assert.deepEqual(config, { boards: [], workflows: [] })
+          return { scanned: 2, started: 1 }
         },
         print(message) {
           output.push(message)
@@ -102,7 +107,102 @@ describe('runTerminalCommand', () => {
       },
     )
 
-    assert.deepEqual(output, [formatPollOnceNotice()])
+    assert.deepEqual(output, ['Poll-once complete\n  scanned: 2\n  started: 1'])
+  })
+})
+
+describe('runPollOnceCommand', () => {
+  it('pulls a Linear task and starts a full run', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'symphony-poll-'))
+    const projectRoot = path.join(tempRoot, 'alpha')
+    fs.mkdirSync(projectRoot, { recursive: true })
+    fs.writeFileSync(path.join(projectRoot, 'README.md'), '# Alpha\n')
+    fs.mkdirSync(path.join(tempRoot, 'knowledge'), { recursive: true })
+    fs.writeFileSync(path.join(tempRoot, 'knowledge', 'company.md'), '# Company\n')
+    const fetchBodies = []
+    const commands = []
+
+    const result = await runPollOnceCommand({
+      appRoot: tempRoot,
+      config: {
+        boards: [{ id: 'linear', kind: 'linear', env: 'LINEAR_API_KEY' }],
+        workspace: { root: 'runs/workspaces' },
+        workflows: [
+          {
+            id: 'default-board-flow',
+            board: 'linear',
+            activeStates: ['Todo'],
+            stages: [
+              { id: 'plan', agent: 'gemini-planner', gate: { onPass: 'develop' } },
+              { id: 'develop', agent: 'codex-local', gate: { onPass: 'review' } },
+              { id: 'review', agent: 'claude-reviewer', gate: { onPass: 'complete' } },
+            ],
+          },
+        ],
+        agents: [
+          { id: 'gemini-planner', kind: 'simulated-planner' },
+          { id: 'codex-local', kind: 'codex-cli', command: 'codex', args: ['exec', '-'] },
+          { id: 'claude-reviewer', kind: 'simulated-reviewer' },
+        ],
+        globalKnowledge: ['knowledge/company.md'],
+        projects: [
+          {
+            name: 'alpha',
+            path: projectRoot,
+            boardMappings: { labels: ['alpha'] },
+            knowledge: ['README.md'],
+          },
+        ],
+      },
+      env: { LINEAR_API_KEY: 'token' },
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body)
+        fetchBodies.push(body)
+        if (body.query.includes('commentCreate')) {
+          return {
+            ok: true,
+            async json() {
+              return { data: { commentCreate: { success: true, comment: { id: 'comment-id' } } } }
+            },
+          }
+        }
+
+        return {
+          ok: true,
+          async json() {
+            return {
+              data: {
+                issues: {
+                  nodes: [
+                    {
+                      id: 'issue-id',
+                      identifier: 'ENG-42',
+                      title: 'Implement alpha',
+                      description: 'Use board task',
+                      state: { name: 'Todo' },
+                      labels: { nodes: [{ name: 'alpha' }] },
+                    },
+                  ],
+                },
+              },
+            }
+          },
+        }
+      },
+      runCommand: async (command, options) => {
+        commands.push({ command, ...options })
+        return { status: 0, stdout: 'ok', stderr: '' }
+      },
+    })
+
+    assert.deepEqual(result, { scanned: 1, started: 1 })
+    assert.deepEqual(fetchBodies[0].variables.filter, { state: { name: { in: ['Todo'] } } })
+    assert.equal(fetchBodies[1].variables.input.issueId, 'issue-id')
+    assert.match(fetchBodies[1].variables.input.body, /Symphony-app run linear-ENG-42 finished with status complete/)
+    assert.match(fetchBodies[1].variables.input.body, /Pending knowledge candidate:/)
+    assert.equal(commands[0].command, 'codex')
+    assert.equal(fs.existsSync(path.join(tempRoot, 'runs', 'linear-ENG-42', 'run.json')), true)
+    assert.equal(fs.existsSync(path.join(tempRoot, 'knowledge', 'pending', 'linear-ENG-42.md')), true)
   })
 })
 
