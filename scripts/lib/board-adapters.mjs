@@ -23,10 +23,12 @@ export function createDisabledAdapter(kind, name) {
 
 export function createLinearAdapter(config = {}, deps = {}) {
   const fetchImpl = Object.hasOwn(deps, 'fetchImpl') ? deps.fetchImpl : globalThis.fetch
+  const source = config.id ?? config.kind ?? 'linear'
 
   return {
     kind: 'linear',
     name: config.name ?? 'Linear',
+    source,
     async listCandidateTasks() {
       if (!fetchImpl) throw new Error('Linear adapter requires fetch')
       return []
@@ -37,13 +39,13 @@ export function createLinearAdapter(config = {}, deps = {}) {
   }
 }
 
-export function normalizeLinearIssue(issue) {
+export function normalizeLinearIssue(issue, { source = 'linear' } = {}) {
   const labels = issue.labels?.nodes?.map((label) => label.name).filter(Boolean) ?? []
   const projectHints = [issue.project?.name, ...labels].filter(Boolean)
 
   return createTask({
     id: issue.id,
-    source: 'linear',
+    source,
     identifier: issue.identifier,
     title: issue.title,
     description: issue.description ?? '',

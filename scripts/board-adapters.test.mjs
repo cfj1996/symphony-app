@@ -67,6 +67,17 @@ describe('board adapters', () => {
     })
   })
 
+  it('normalizes Linear issues with a configured board source', () => {
+    const issue = {
+      id: 'issue-id',
+      identifier: 'ENG-42',
+      title: 'Fix checkout',
+      state: { name: 'Todo' },
+    }
+
+    assert.equal(normalizeLinearIssue(issue, { source: 'linear-eng' }).source, 'linear-eng')
+  })
+
   it('returns disabled adapters for Tapd and ZenTao in the MVP', async () => {
     const tapd = createBoardAdapter({ kind: 'tapd', name: 'Tapd', enabled: false })
     const zentao = createBoardAdapter({ kind: 'zentao', name: 'ZenTao', enabled: false })
@@ -101,10 +112,14 @@ describe('board adapters', () => {
   })
 
   it('exposes a skeletal Linear adapter and requires fetch only when listing candidates', async () => {
-    const adapter = createBoardAdapter({ kind: 'linear', name: 'Linear Engineering' }, { fetchImpl: undefined })
+    const adapter = createBoardAdapter(
+      { id: 'linear-eng', kind: 'linear', name: 'Linear Engineering' },
+      { fetchImpl: undefined },
+    )
 
     assert.equal(adapter.kind, 'linear')
     assert.equal(adapter.name, 'Linear Engineering')
+    assert.equal(adapter.source, 'linear-eng')
     assert.deepEqual(await adapter.postTaskComment('ENG-42', 'hello'), {
       skipped: true,
       reason: 'linear comments are not implemented yet',
