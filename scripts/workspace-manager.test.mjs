@@ -25,7 +25,7 @@ describe('workspace-manager', () => {
     assert.equal(sanitizeSegment('../ABC 123'), '.._ABC_123')
   })
 
-  it('runs project bootstrap with the workspace cwd', async () => {
+  it('runs project bootstrap with the canonical workspace cwd', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
     const commands = []
 
@@ -39,7 +39,9 @@ describe('workspace-manager', () => {
       },
     })
 
-    assert.deepEqual(commands, [{ command: 'echo boot', cwd: workspace.path }])
+    const canonicalPath = fs.realpathSync(workspace.path)
+    assert.equal(workspace.path, canonicalPath)
+    assert.deepEqual(commands, [{ command: 'echo boot', cwd: canonicalPath }])
   })
 
   it('replaces a non-directory workspace path with a directory', async () => {
@@ -85,4 +87,69 @@ describe('workspace-manager', () => {
       /Bootstrap failed for admin app: missing package/,
     )
   })
+
+  it('canonicalizes a symlinked workspace root before returning and bootstrapping', async (t) => {
+    const realRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-real-root-'))
+    const rootLink = `${realRoot}-link`
+    if (!createDirectorySymlinkOrSkip(t, realRoot, rootLink)) return
+    const commands = []
+
+    const workspace = await createProjectWorkspace({
+      workspaceRoot: rootLink,
+      task: { source: 'linear', identifier: 'ENG-42' },
+      project: { name: 'admin app', bootstrap: 'echo boot' },
+      runCommand: async (command, options) => {
+        commands.push({ command, cwd: options.cwd })
+        return { status: 0, stdout: 'booted', stderr: '' }
+      },
+    })
+
+    assert.equal(workspace.path, path.join(fs.realpathSync(realRoot), 'linear', 'ENG-42', 'admin_app'))
+    assert.deepEqual(commands, [{ command: 'echo boot', cwd: workspace.path }])
+  })
+
+  it('rejects a symlinked ancestor that escapes the canonical root', async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-outside-'))
+    const ancestorLink = path.join(root, 'linear')
+    if (!createDirectorySymlinkOrSkip(t, outside, ancestorLink)) return
+
+    await assert.rejects(
+      createProjectWorkspace({
+        workspaceRoot: root,
+        task: { source: 'linear', identifier: 'ENG-42' },
+        project: { name: 'admin app' },
+        runCommand: async () => ({ status: 0, stdout: '', stderr: '' }),
+      }),
+      /symlink|escapes root/,
+    )
+  })
+
+  it('rejects a final workspace path that is a symlink', async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-root-'))
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-outside-'))
+    const workspacePath = path.join(root, 'linear', 'ENG-42', 'admin_app')
+    fs.mkdirSync(path.dirname(workspacePath), { recursive: true })
+    if (!createDirectorySymlinkOrSkip(t, outside, workspacePath)) return
+
+    await assert.rejects(
+      createProjectWorkspace({
+        workspaceRoot: root,
+        task: { source: 'linear', identifier: 'ENG-42' },
+        project: { name: 'admin app' },
+        runCommand: async () => ({ status: 0, stdout: '', stderr: '' }),
+      }),
+      /symlink|escapes root/,
+    )
+  })
 })
+
+function createDirectorySymlinkOrSkip(t, target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
+    return true
+  } catch (error) {
+    t.skip(`directory symlink unavailable: ${error.message}`)
+    return false
+  }
+}
