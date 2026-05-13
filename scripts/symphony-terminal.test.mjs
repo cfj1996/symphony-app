@@ -185,14 +185,20 @@ describe('collectAppStatus', () => {
             activeStates: ['Ready'],
             terminalStates: ['Shipped'],
             stages: [
-              { id: 'plan', name: 'Plan', agent: 'gemini-planner', type: 'prompt' },
               {
-                id: 'implement',
-                name: 'Implement',
+                id: 'plan',
+                name: 'Plan',
+                agent: 'gemini-planner',
+                type: 'plan',
+                gate: { onPass: 'develop', onFailure: 'pause', onNeedsHuman: 'pause' },
+              },
+              {
+                id: 'develop',
+                name: 'Develop',
                 agent: 'codex-local',
-                type: 'execution',
-                inputFrom: 'plan',
-                gate: 'workspace-ready',
+                type: 'execute',
+                inputFrom: ['plan'],
+                gate: { onPass: 'review', onFailure: 'develop', onNeedsHuman: 'pause' },
               },
             ],
           },
@@ -203,8 +209,9 @@ describe('collectAppStatus', () => {
           },
         ],
         agents: [
-          { id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000 },
-          { id: 'claude-reviewer', kind: 'claude', enabled: false },
+          { id: 'gemini-planner', kind: 'simulated-planner' },
+          { id: 'codex-local', kind: 'codex-cli', command: 'codex', timeoutMs: 3600000 },
+          { id: 'claude-reviewer', kind: 'simulated-reviewer', enabled: false },
         ],
         platforms: [],
         globalKnowledge: [],
@@ -246,14 +253,20 @@ describe('collectAppStatus', () => {
         activeStates: ['Ready'],
         terminalStates: ['Shipped'],
         stages: [
-          { id: 'plan', name: 'Plan', agent: 'gemini-planner', type: 'prompt' },
           {
-            id: 'implement',
-            name: 'Implement',
+            id: 'plan',
+            name: 'Plan',
+            agent: 'gemini-planner',
+            type: 'plan',
+            gate: { onPass: 'develop', onFailure: 'pause', onNeedsHuman: 'pause' },
+          },
+          {
+            id: 'develop',
+            name: 'Develop',
             agent: 'codex-local',
-            type: 'execution',
-            inputFrom: 'plan',
-            gate: 'workspace-ready',
+            type: 'execute',
+            inputFrom: ['plan'],
+            gate: { onPass: 'review', onFailure: 'develop', onNeedsHuman: 'pause' },
           },
         ],
       },
@@ -267,8 +280,9 @@ describe('collectAppStatus', () => {
       },
     ])
     assert.deepEqual(status.agents, [
-      { id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000, enabled: true },
-      { id: 'claude-reviewer', kind: 'claude', enabled: false },
+      { id: 'gemini-planner', kind: 'simulated-planner', enabled: true },
+      { id: 'codex-local', kind: 'codex-cli', command: 'codex', timeoutMs: 3600000, enabled: true },
+      { id: 'claude-reviewer', kind: 'simulated-reviewer', enabled: false },
     ])
   })
 
@@ -350,13 +364,29 @@ describe('collectAppStatus', () => {
                 id: 'plan',
                 name: 'Plan',
                 agent: 'gemini-planner',
-                type: 'prompt',
-                gate: 'board-item-ready',
+                type: 'plan',
+                gate: { onPass: 'develop', onFailure: 'pause', onNeedsHuman: 'pause' },
+              },
+              {
+                id: 'develop',
+                name: 'Develop',
+                agent: 'codex-local',
+                type: 'execute',
+                inputFrom: ['plan'],
+                gate: { onPass: 'review', onFailure: 'develop', onNeedsHuman: 'pause' },
+              },
+              {
+                id: 'review',
+                name: 'Review',
+                agent: 'claude-reviewer',
+                type: 'review',
+                inputFrom: ['develop'],
+                gate: { onPass: 'complete', onFailure: 'develop', onNeedsHuman: 'pause' },
               },
             ],
           },
         ],
-        agents: [{ id: 'codex-local', kind: 'codex', command: 'codex', timeoutMs: 3600000 }],
+        agents: [{ id: 'codex-local', kind: 'codex-cli', command: 'codex', timeoutMs: 3600000 }],
         platforms: [],
         globalKnowledge: [],
         projects: [],
@@ -383,9 +413,11 @@ describe('collectAppStatus', () => {
     assert.match(panel, /bootstrap:600000ms/)
     assert.match(panel, /Workflows/)
     assert.match(panel, /default-board-flow/)
-    assert.match(panel, /plan: Plan -> gemini-planner \(prompt; gate:board-item-ready\)/)
+    assert.match(panel, /plan: Plan -> gemini-planner \(plan; gate:pass->develop fail->pause human->pause\)/)
+    assert.match(panel, /develop: Develop -> codex-local \(execute; input:plan; gate:pass->review fail->develop human->pause\)/)
+    assert.match(panel, /review: Review -> claude-reviewer \(review; input:develop; gate:pass->complete fail->develop human->pause\)/)
     assert.match(panel, /Agents/)
-    assert.match(panel, /codex-local\s+READY\s+codex command:codex timeout:3600000ms/)
+    assert.match(panel, /codex-local\s+READY\s+codex-cli command:codex timeout:3600000ms/)
   })
 })
 

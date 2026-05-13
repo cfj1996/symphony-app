@@ -329,11 +329,29 @@ function formatWorkflowStage(stage) {
   const agentLabel = stage.agent ? ` -> ${stage.agent}` : ''
   const details = [
     stage.type,
-    stage.inputFrom ? `input:${stage.inputFrom}` : undefined,
-    stage.gate ? `gate:${stage.gate}` : undefined,
+    stage.inputFrom ? `input:${formatStageInput(stage.inputFrom)}` : undefined,
+    stage.gate ? `gate:${formatStageGate(stage.gate)}` : undefined,
   ].filter(Boolean)
 
   return `${label}${nameLabel}${agentLabel}${details.length > 0 ? ` (${details.join('; ')})` : ''}`
+}
+
+function formatStageInput(inputFrom) {
+  return Array.isArray(inputFrom) ? inputFrom.join(',') : inputFrom
+}
+
+function formatStageGate(gate) {
+  if (typeof gate === 'string') {
+    return gate
+  }
+
+  return [
+    gate.onPass ? `pass->${gate.onPass}` : undefined,
+    gate.onFailure ? `fail->${gate.onFailure}` : undefined,
+    gate.onNeedsHuman ? `human->${gate.onNeedsHuman}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 function formatAgents(agents) {

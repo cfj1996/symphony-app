@@ -63,24 +63,36 @@
           "id": "plan",
           "name": "Plan",
           "agent": "gemini-planner",
-          "type": "prompt",
-          "gate": "board-item-ready"
+          "type": "plan",
+          "gate": {
+            "onPass": "develop",
+            "onFailure": "pause",
+            "onNeedsHuman": "pause"
+          }
         },
         {
-          "id": "implement",
-          "name": "Implement",
+          "id": "develop",
+          "name": "Develop",
           "agent": "codex-local",
-          "type": "execution",
-          "inputFrom": "plan",
-          "gate": "workspace-ready"
+          "type": "execute",
+          "inputFrom": ["plan"],
+          "gate": {
+            "onPass": "review",
+            "onFailure": "develop",
+            "onNeedsHuman": "pause"
+          }
         },
         {
           "id": "review",
           "name": "Review",
           "agent": "claude-reviewer",
           "type": "review",
-          "inputFrom": "implement",
-          "gate": "implementation-complete"
+          "inputFrom": ["develop"],
+          "gate": {
+            "onPass": "complete",
+            "onFailure": "develop",
+            "onNeedsHuman": "pause"
+          }
         }
       ]
     }
@@ -88,19 +100,19 @@
   "agents": [
     {
       "id": "gemini-planner",
-      "kind": "gemini",
+      "kind": "simulated-planner",
       "enabled": true
     },
     {
       "id": "codex-local",
-      "kind": "codex",
+      "kind": "codex-cli",
       "enabled": true,
       "command": "codex",
       "timeoutMs": 3600000
     },
     {
       "id": "claude-reviewer",
-      "kind": "claude",
+      "kind": "simulated-reviewer",
       "enabled": true
     }
   ],
