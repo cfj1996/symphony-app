@@ -27,3 +27,7 @@ dist-ssr
 .superpowers/
 .playwright-mcp/
 symphony-brainstorm-*.png
+
+# Runtime output
+runs/
+knowledge/pending/
