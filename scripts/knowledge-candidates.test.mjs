@@ -66,4 +66,57 @@ describe('knowledge candidates', () => {
     assert.doesNotMatch(taskIdCandidate.content, /undefined/)
     assert.doesNotMatch(runIdCandidate.content, /undefined/)
   })
+
+  it('keeps unsafe run ids inside the pending root with a safe filename', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-candidates-'))
+    const pendingRoot = path.join(root, 'pending')
+    const outsidePath = path.join(root, 'evil.md')
+
+    const candidate = writeKnowledgeCandidate({
+      pendingRoot,
+      run: {
+        runId: '..\\evil',
+        metadata: {
+          task: { identifier: 'ENG-99', title: 'Fix path safety' },
+          projectNames: ['shop'],
+        },
+      },
+    })
+
+    assert.equal(path.resolve(candidate.path).startsWith(`${path.resolve(pendingRoot)}${path.sep}`), true)
+    assert.equal(path.basename(candidate.path), '.._evil.md')
+    assert.equal(fs.existsSync(candidate.path), true)
+    assert.equal(fs.existsSync(outsidePath), false)
+  })
+
+  it('normalizes markdown-controlled fields without allowing structural injection', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-candidates-'))
+    const candidate = writeKnowledgeCandidate({
+      pendingRoot: root,
+      run: {
+        runId: 'linear-ENG-100',
+        metadata: {
+          task: {
+            identifier: 'ENG-100\n# Fake',
+            title: 'Fix checkout\n# Fake\n- injected',
+          },
+          projectNames: ['shop\n# Fake', 'admin\r\n- injected'],
+        },
+      },
+      facts: ['Safe first line\n# Fake\n- injected bullet'],
+      validation: ['npm test\n# Fake\n- injected command'],
+    })
+
+    assert.match(candidate.content, /^# Knowledge Candidate: ENG-100 # Fake$/m)
+    assert.match(candidate.content, /^Task: Fix checkout # Fake - injected$/m)
+    assert.match(candidate.content, /^Projects: shop # Fake, admin - injected$/m)
+    assert.match(candidate.content, /^- Safe first line$/m)
+    assert.match(candidate.content, /^  # Fake$/m)
+    assert.match(candidate.content, /^  - injected bullet$/m)
+    assert.match(candidate.content, /^- npm test$/m)
+    assert.match(candidate.content, /^  # Fake$/m)
+    assert.match(candidate.content, /^  - injected command$/m)
+    assert.doesNotMatch(candidate.content, /^# Fake$/m)
+    assert.doesNotMatch(candidate.content, /^- injected/m)
+  })
 })
